@@ -2,5 +2,6 @@
 venv
 .ruff_cache
 __pycache__
+code/hrv_analysis.ipynb
 data_folder/processed_data/*
 !.gitkeep
