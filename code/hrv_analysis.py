@@ -1,13 +1,15 @@
+from pathlib import Path
+
 import pandas as pd
 import numpy as np
-import math
 import matplotlib
 
-matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.patches import Ellipse
-from scipy.interpolate import CubicSpline
 import nolds
+from scipy.interpolate import CubicSpline
+
+matplotlib.use("Agg")
 
 input_files = [
     "../data_folder/raw_data/subject_01.csv",
@@ -28,75 +30,77 @@ states = []
 for input_file in input_files:
     print("=====", input_file, "=====")
     try:
-        rr_intervals = pd.read_csv(input_file, header=None)[0]
-    except:
+        rr_intervals = pd.read_csv(
+            input_file,
+            header=None,
+            names=[Path(input_file).stem],
+        ).squeeze()
+    except FileNotFoundError:
         print(f"Не удалось прочитать файл:\t{input_file}")
         continue
     print(f"Прочитано интервалов:\t{rr_intervals.size}")
 
-    rr_intervals_clean = []
-    for rr_interval in rr_intervals:
-        if rr_interval >= 300 and rr_interval <= 2000:
-            rr_intervals_clean.append(rr_interval)
-    print(f"Удалено выбросов:\t{rr_intervals.size - len(rr_intervals_clean)}")
+    rr_intervals_clean = rr_intervals[
+        (rr_intervals >= 300) & (rr_intervals <= 2000)
+    ]
+    print(f"Удалено выбросов:\t{rr_intervals.size - rr_intervals_clean.size}")
 
-    nn_intervals = [rr_intervals_clean[0]]
-    for interval_idx in range(1, len(rr_intervals_clean)):
-        current_interval = rr_intervals_clean[interval_idx]
-        last_nn_interval = nn_intervals[-1]
+    is_nn_interval_mask = np.concat(
+        (
+            np.ones(1, dtype=bool),
+            np.zeros(rr_intervals_clean.size-1, dtype=bool),
+        )
+    )
+    for interval_idx in range(1, rr_intervals_clean.size):
+        current_interval = rr_intervals_clean.iloc[interval_idx]
+        last_nn_interval = rr_intervals_clean.iloc[
+            np.where(is_nn_interval_mask == True)[0].max()
+        ]
         if abs(current_interval - last_nn_interval) / last_nn_interval < 0.2:
-            nn_intervals.append(current_interval)
-    print(f"Удалено экстрасистол:\t{len(rr_intervals_clean) - len(nn_intervals)}")
+            is_nn_interval_mask[interval_idx] = True
 
-    nn_intervals = pd.DataFrame(nn_intervals)
+    nn_intervals = rr_intervals_clean[is_nn_interval_mask]
+    print(f"Удалено экстрасистол:\t{rr_intervals_clean.size - nn_intervals.size}")
 
-    nn_intervals_mean = nn_intervals[0].mean()
+    nn_intervals_mean = nn_intervals.mean()
     print(f"Среднее значение:\t{nn_intervals_mean:.2f}")
 
-    nn_intervals_sdnn = 0
-    for i in nn_intervals[0]:
-        nn_intervals_sdnn += math.pow(i - nn_intervals_mean, 2)
-
-    nn_intervals_sdnn = math.sqrt(nn_intervals_sdnn / (nn_intervals[0].size - 1))
+    nn_intervals_sdnn = nn_intervals.std()
     print(f"Среднеквадратическое отклонение SDNN:\t{nn_intervals_sdnn:.2f}")
 
     nn_intervals_cv = nn_intervals_sdnn / nn_intervals_mean * 100
     print(f"Коэффициент вариации:\t{nn_intervals_cv:.2f}%")
 
-    nn_intervals_rmssd = 0
-    for i in range(nn_intervals[0].size - 1):
-        nn_intervals_rmssd += math.pow(nn_intervals[0][i] - nn_intervals[0][i + 1], 2)
-
-    nn_intervals_rmssd = math.sqrt(nn_intervals_rmssd / (nn_intervals[0].size - 1))
+    nn_intervals_rmssd = ((nn_intervals.diff().dropna() ** 2).mean()) ** 0.5
     print(f"Среднеквадратическая разностная характеристика RMSSD:\t{nn_intervals_rmssd:.2f}")
 
+    counts, bins = np.histogram(nn_intervals, bins=range(400, 1300, 50))
     plt.figure(figsize=(20, 8))
-    counts = plt.hist(nn_intervals[0], bins=range(400, 1300, 50))
-    plt.savefig(f"../data_folder/processed_data/output/hrv_hist_{input_file[-14:-4]}.png")
+    plt.stairs(counts, bins)
+    plt.savefig(f"../data_folder/processed_data/output/hrv_hist_{nn_intervals.name}.png")
     plt.close()
 
-    nn_intervals_a_mo = max(counts[0]) / nn_intervals[0].size * 100
+    nn_intervals_a_mo = (counts.max() / nn_intervals.size) * 100
     print(f"Амплитуда моды:\t{nn_intervals_a_mo:.4f}")
 
-    nn_intervals_mo = (950 + 1000) / 2.0
+    nn_intervals_mo_bin_lidx = np.argmax(counts)
+    nn_intervals_mo_bin_ridx = nn_intervals_mo_bin_lidx + 1
+    nn_intervals_mo = (bins[nn_intervals_mo_bin_lidx] + bins[nn_intervals_mo_bin_ridx]) / 2
     print(f"Мода:\t{nn_intervals_mo}")
 
-    nn_intervals_mxdmn = 0
-
-    for interval in counts[0]:
-        if interval != 0:
-            nn_intervals_mxdmn += 50
-
+    first_nonzero_bin_lidx, last_nonzero_bin_lidx = np.flatnonzero(counts)[np.array([0,-1])]
+    last_nonzero_bin_ridx = last_nonzero_bin_lidx + 1
+    nn_intervals_mxdmn = bins[last_nonzero_bin_ridx] - bins[first_nonzero_bin_lidx]
     print(f"Вариационный размах:\t{nn_intervals_mxdmn:.2f}")
 
     nn_intervals_si = nn_intervals_a_mo / (2 * nn_intervals_mo * nn_intervals_mxdmn) * 1000000
     print(f"Индекс напряжения регуляторных систем:\t{nn_intervals_si:.2f}")
 
     fig, ax = plt.subplots(1, figsize=(60, 30))
-    nn_intervals_mean_deviations = nn_intervals[0] - nn_intervals[0].mean()
+    nn_intervals_mean_deviations = nn_intervals - nn_intervals.mean()
     autocorellation = np.correlate(nn_intervals_mean_deviations, nn_intervals_mean_deviations, mode="full")[nn_intervals_mean_deviations.size - 1 :] / np.sum(nn_intervals_mean_deviations**2)
     ax.stem(range(129), autocorellation[:129])
-    plt.savefig(f"../data_folder/processed_data/output/hrv_autocorellation_{input_file[-14:-4]}.png")
+    plt.savefig(f"../data_folder/processed_data/output/hrv_autocorellation_{nn_intervals.name}.png")
     plt.close()
     print(f"Автокорреляция, сдвиг 1:\t{autocorellation[1]:.2f}")
 
@@ -108,8 +112,8 @@ for input_file in input_files:
     plt.ylim(400, 1300)
     plt.scatter(nn_intervals_slice, nn_intervals_slice_shifted)
 
-    identity_line_x_coords = range(400, 1300, 1)
-    identity_line_y_coords = range(400, 1300, 1)
+    identity_line_x_coords = identity_line_y_coords = range(400, 1300, 1)
+    
     plt.plot(identity_line_x_coords, identity_line_y_coords)
 
     ax = plt.gca()
@@ -117,78 +121,75 @@ for input_file in input_files:
     ellipse_center_coords = np.array([975, 975])
 
     ellipse = Ellipse(
-        xy=ellipse_center_coords, width=300, height=110, edgecolor="r", fc="None", ls="solid", lw=3, angle=45
+        xy=ellipse_center_coords,
+        width=300,
+        height=110,
+        edgecolor="r",
+        fc="None",
+        ls="solid",
+        lw=3,
+        angle=45
     )
 
     ax.add_patch(ellipse)
-    plt.savefig(f"../data_folder/processed_data/output/hrv_scatter_{input_file[-14:-4]}.png")
+    plt.savefig(f"../data_folder/processed_data/output/hrv_scatter_{nn_intervals.name}.png")
     plt.close()
 
-    y = nn_intervals[0]
-
-    total_time_us = []
-    current_timestamp = 0
-
-    for nn_interval in y:
-        total_time_us.append(current_timestamp / 1000)
-        current_timestamp += nn_interval
+    timeline_sec = pd.concat([pd.Series([0.0]), nn_intervals[:-1].cumsum()]) / 1000
 
     plt.figure(figsize=(20, 8))
-    plt.scatter(total_time_us, y)
-    plt.plot(total_time_us, y)
+    plt.scatter(timeline_sec, nn_intervals)
+    plt.plot(timeline_sec, nn_intervals)
     plt.title("Кардиоритмограмма")
-    plt.savefig(f"../data_folder/processed_data/output/hrv_rhythmogram_{input_file[-14:-4]}.png")
+    plt.savefig(f"../data_folder/processed_data/output/hrv_rhythmogram_{nn_intervals.name}.png")
     plt.close()
 
-    total_time_us_resampled = np.arange(0, total_time_us[len(total_time_us) - 1], 3)
+    timeline_sec_resampled = np.arange(0, timeline_sec.max(), 3)
 
-    nn_intervals_interpolator = CubicSpline(total_time_us, y)
-    nn_intervals_resampled = nn_intervals_interpolator(total_time_us_resampled)
+    nn_intervals_interpolator = CubicSpline(timeline_sec, nn_intervals)
+    nn_intervals_resampled = nn_intervals_interpolator(timeline_sec_resampled)
 
     plt.figure(figsize=(20, 8))
-    plt.plot(total_time_us_resampled, nn_intervals_resampled)
-    plt.scatter(total_time_us_resampled, nn_intervals_resampled)
+    plt.plot(timeline_sec_resampled, nn_intervals_resampled)
+    plt.scatter(timeline_sec_resampled, nn_intervals_resampled)
     plt.title("Пульсограмма")
-    plt.savefig(f"../data_folder/processed_data/output/hrv_pulsogram_{input_file[-14:-4]}.png")
+    plt.savefig(f"../data_folder/processed_data/output/hrv_pulsogram_{nn_intervals.name}.png")
     plt.close()
 
-    nn_intervals_fft = np.fft.fft((y - y.mean()) / y.max())
-    frequencies = np.fft.fftfreq(y.shape[-1])
+    nn_intervals_normalized = (nn_intervals - nn_intervals.mean()) / nn_intervals.max()
+    nn_intervals_fft = np.fft.fft(nn_intervals_normalized)
+    frequencies = np.fft.fftfreq(nn_intervals.shape[-1])
 
-    frequencies_positive = frequencies[0 : len(frequencies) // 2]
-    nn_intervals_fft_positive = nn_intervals_fft[0 : len(nn_intervals_fft) // 2]
+    frequencies_positive_mask = (frequencies >= 0)
+    frequencies_positive = frequencies[frequencies_positive_mask]
+    nn_intervals_fft_onesided = nn_intervals_fft[frequencies_positive_mask]
 
-    power_spectrum = 2 * np.abs(np.power(nn_intervals_fft_positive, 2))
+    power_spectrum = 2 * np.abs(np.power(nn_intervals_fft_onesided, 2))
 
     plt.figure(figsize=(20, 8))
     plt.plot(frequencies_positive, power_spectrum)
-    plt.savefig(f"../data_folder/processed_data/output/hrv_spectrum_{input_file[-14:-4]}.png")
+    plt.savefig(f"../data_folder/processed_data/output/hrv_spectrum_{nn_intervals.name}.png")
     plt.close()
 
     two_sided_power = np.abs(np.power(nn_intervals_fft, 2))
 
     high_frequency_power = 0
-    for i in range(0, len(frequencies)):
-        if frequencies[i] >= 0.15 and frequencies[i] < 0.4:
-            high_frequency_power += two_sided_power[i]
-
     low_frequency_power = 0
-    for i in range(0, len(frequencies)):
-        if frequencies[i] >= 0.04 and frequencies[i] < 0.15:
-            low_frequency_power += two_sided_power[i]
-
     very_low_frequency_power = 0
-    for i in range(0, len(frequencies)):
-        if frequencies[i] >= 0.015 and frequencies[i] < 0.04:
-            very_low_frequency_power += two_sided_power[i]
-
     ultra_low_frequency_power = 0
-    for i in range(0, len(frequencies)):
-        if frequencies[i] >= 0 and frequencies[i] <= 0.015:
-            ultra_low_frequency_power += two_sided_power[i]
+
+    for idx, frequency in enumerate(frequencies):
+        if frequency >= 0.15 and frequency < 0.4:
+            high_frequency_power += two_sided_power[idx]
+        elif frequency >= 0.04 and frequency < 0.15:
+            low_frequency_power += two_sided_power[idx]
+        elif frequency >= 0.015 and frequency < 0.04:
+            very_low_frequency_power += two_sided_power[idx]
+        elif frequency >= 0 and frequency <= 0.015:
+            ultra_low_frequency_power += two_sided_power[idx]
 
     total_power = high_frequency_power + low_frequency_power + very_low_frequency_power + ultra_low_frequency_power
-    print(np.round(total_power, 2))
+    print(f"Общая мощность:\t{total_power:.2f}")
 
     print(f"Высокочастотный диапазон:\t{(high_frequency_power / total_power):.2f}")
     print(f"Низкочастотный диапазон:\t{(low_frequency_power / total_power):.2f}")
@@ -219,7 +220,7 @@ for input_file in input_files:
         state += ", расслабление"
     print(f"Состояние:\t{state}")
 
-    names.append(input_file[-14:-4])
+    names.append(nn_intervals.name)
     means.append(np.round(nn_intervals_mean, 2))
     sdnns.append(np.round(nn_intervals_sdnn, 2))
     rmssds.append(np.round(nn_intervals_rmssd, 2))
