@@ -98,11 +98,11 @@ for input_file in input_files:
 
     fig, ax = plt.subplots(1, figsize=(60, 30))
     nn_intervals_mean_deviations = nn_intervals - nn_intervals.mean()
-    autocorellation = np.correlate(nn_intervals_mean_deviations, nn_intervals_mean_deviations, mode="full")[nn_intervals_mean_deviations.size - 1 :] / np.sum(nn_intervals_mean_deviations**2)
-    ax.stem(range(129), autocorellation[:129])
-    plt.savefig(f"../data_folder/processed_data/output/hrv_autocorellation_{nn_intervals.name}.png")
+    autocorrelation = np.correlate(nn_intervals_mean_deviations, nn_intervals_mean_deviations, mode="full")[nn_intervals_mean_deviations.size - 1 :] / np.sum(nn_intervals_mean_deviations**2)
+    ax.stem(range(129), autocorrelation[:129])
+    plt.savefig(f"../data_folder/processed_data/output/hrv_autocorrelation_{nn_intervals.name}.png")
     plt.close()
-    print(f"Автокорреляция, сдвиг 1:\t{autocorellation[1]:.2f}")
+    print(f"Автокорреляция, сдвиг 1:\t{autocorrelation[1]:.2f}")
 
     nn_intervals_slice = nn_intervals.iloc[:299]
     nn_intervals_slice_shifted = nn_intervals.iloc[1:300]
