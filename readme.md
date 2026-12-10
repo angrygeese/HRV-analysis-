@@ -65,6 +65,7 @@ data_folder/
    ```bash
    uv run python main.py [--output /path/to/output/directory] csv /path/to/input/directory/or/file
    ```
+   На данный момент конвейер работает только с файлами формата CSV.
 
 4. Результаты появятся в указанной для опции `--output` директории (по умолчанию - `data_folder/processed_data`).
 
