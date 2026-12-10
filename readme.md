@@ -63,7 +63,7 @@ data_folder/
 3. Запустите программный конвейер:
 
    ```bash
-   uv run python main.py [--output /path/to/output/directory] /path/to/input/directory/or/file
+   uv run python main.py [--output /path/to/output/directory] csv /path/to/input/directory/or/file
    ```
 
 4. Результаты появятся в указанной для опции `--output` директории (по умолчанию - `data_folder/processed_data`).
