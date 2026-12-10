@@ -20,7 +20,7 @@ class HrvPipeline(LogsMixIn):
     def __init__(self, source: Source, output_dir: Path | str) -> None:
         super().__init__()
         self.source = source
-        self.output_dir = Path(output_dir)
+        self.output_dir = output_dir
         self._stat_reports: list[StatisticalReport] = []
         self._states: list[StressStateReport] = []
         self._spectres: list[PowerSpectrumReport] = []
