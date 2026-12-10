@@ -10,11 +10,15 @@ class LogMixIn:
         self._log = StringIO()
 
     @property
-    def log(self):
+    def log(self) -> StringIO:
         return self._log
+
+    def _extend_log(self, another_log: StringIO) -> None:
+        self._log.write(another_log.getvalue())
 
     def _print_log(self) -> None:
         print(self._log.getvalue())
+
 
 class LogsMixIn(LogMixIn):
     """MixIn that adds logging functionality with ability to store logs history."""
@@ -26,7 +30,7 @@ class LogsMixIn(LogMixIn):
         self._logs = dict()
 
     @property
-    def logs(self):
+    def logs(self) -> dict:
         return self._logs
 
     def _dump_log(self, log_name: str) -> None:

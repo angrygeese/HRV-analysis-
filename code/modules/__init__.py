@@ -1,5 +1,5 @@
-from modules.logs import (LogMixIn, LogsMixIn)
-from modules.sources import (CsvSource, PlainTextSource)
+from modules.logs import LogMixIn, LogsMixIn
+from modules.sources import CsvSource
 from modules.figures import (
     FigureAutocorrelation,
     FigureCardiorhythmogram,
@@ -22,8 +22,7 @@ from modules.hrv_pipeline import HrvPipeline
 __all__ = [
     "LogMixIn",
     "LogsMixIn",
-    "PlainTextSource",
-    "CsvSource", 
+    "CsvSource",
     "FigureAutocorrelation",
     "FigureCardiorhythmogram",
     "FigureHistogram",

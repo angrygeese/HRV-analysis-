@@ -11,7 +11,7 @@ from modules.sources import Source
 
 
 class HrvPipeline(LogsMixIn):
-    """Performs HRV analysis."""
+    """Performs analysis of heart rate variability."""
 
     NN_LEN_MIN = 300
     NN_LEN_MAX = 2000
@@ -20,10 +20,10 @@ class HrvPipeline(LogsMixIn):
     def __init__(self, source: Source, output_dir: Path | str) -> None:
         super().__init__()
         self.source = source
-        self.output_dir = output_dir
-        self._stat_reports = []
-        self._states = []
-        self._spectres = []
+        self.output_dir = Path(output_dir)
+        self._stat_reports: list[StatisticalReport] = []
+        self._states: list[StressStateReport] = []
+        self._spectres: list[PowerSpectrumReport] = []
 
     @property
     def output_dir(self):
@@ -34,12 +34,6 @@ class HrvPipeline(LogsMixIn):
         self._output_dir = Path(path)
         self._output_dir.mkdir(parents=True, exist_ok=True)
 
-    def _extend_log(self, another_log: StringIO) -> None:
-        """Extends log of the pipeline with log from any stage that has its own
-        log.
-        """
-        self._log.write(another_log.getvalue())
-
     def _filter_record(self, rr_intervals: pd.Series) -> pd.Series:
         rr_intervals_clean = rr_intervals[
             (rr_intervals >= self.NN_LEN_MIN) & (rr_intervals <= self.NN_LEN_MAX)
@@ -49,14 +43,12 @@ class HrvPipeline(LogsMixIn):
         is_nn_interval_mask = np.concat(
             (
                 np.ones(1, dtype=bool),
-                np.zeros(rr_intervals_clean.size-1, dtype=bool),
+                np.zeros(rr_intervals_clean.size - 1, dtype=bool),
             )
         )
         for interval_idx in range(1, rr_intervals_clean.size):
             current_interval = rr_intervals_clean.iloc[interval_idx]
-            last_nn_interval = rr_intervals_clean.iloc[
-                np.where(is_nn_interval_mask)[0].max()
-            ]
+            last_nn_interval = rr_intervals_clean.iloc[np.where(is_nn_interval_mask)[0].max()]
             if abs(current_interval - last_nn_interval) / last_nn_interval < self.NN_RATIO:
                 is_nn_interval_mask[interval_idx] = True
 
@@ -66,8 +58,8 @@ class HrvPipeline(LogsMixIn):
         return nn_intervals
 
     def _calculate_statistics(
-            self,
-            nn_intervals: pd.Series,
+        self,
+        nn_intervals: pd.Series,
     ) -> StatisticalReport:
         stat_report = StatisticalReport(
             nn_intervals,
@@ -80,34 +72,34 @@ class HrvPipeline(LogsMixIn):
 
     def _plot_figures(self, sample: pd.Series, stat_report: StatisticalReport):
         FigureScatter(
-            data=(sample, stat_report.mo.value),
+            data=(sample, stat_report.mo.value, None),
             outpur_dir=self.output_dir,
-            name=stat_report.name,
+            name=stat_report.name,  # type: ignore[arg-type]  # `stat_report.name` - всегда `str`, т. к. исходно его возвращает pathlib.Path.stem (code/modules/source.py:63)
         ).plot_figure()
         crg = FigureCardiorhythmogram(
-            data=(sample,),
+            data=(sample, None, None),
             outpur_dir=self.output_dir,
-            name=stat_report.name,
+            name=stat_report.name,  # type: ignore[arg-type]  # `stat_report.name` - всегда `str`, т. к. исходно его возвращает pathlib.Path.stem (code/modules/source.py:63)
         )
         crg.plot_figure()
         FigurePulsogram(
-            data=(sample, crg.y),
+            data=(sample, crg.y, None),
             outpur_dir=self.output_dir,
-            name=stat_report.name,
+            name=stat_report.name,  # type: ignore[arg-type]  # `stat_report.name` - всегда `str`, т. к. исходно его возвращает pathlib.Path.stem (code/modules/source.py:63)
         ).plot_figure()
 
     def _analyze_stress_state(
-            self,
-            stat_report: StatisticalReport,
+        self,
+        stat_report: StatisticalReport,
     ) -> None:
         stress_state_report = StressStateReport(stat_report)
         self._extend_log(stress_state_report.log)
         self._states.append(stress_state_report)
 
     def _analyze_power_spectrum(
-            self,
-            nn_intervals: pd.Series,
-            stat_report: StatisticalReport,
+        self,
+        nn_intervals: pd.Series,
+        stat_report: StatisticalReport,
     ) -> None:
         power_spectrum_report = PowerSpectrumReport(
             nn_intervals,
@@ -124,9 +116,19 @@ class HrvPipeline(LogsMixIn):
                 "mean": [stat_report.mean.value for stat_report in self._stat_reports],
                 "sdnn": [stat_report.sdnn.value for stat_report in self._stat_reports],
                 "rmssd": [stat_report.rmssd.value for stat_report in self._stat_reports],
-                "stress_index": [stress_state_report.si for stress_state_report in self._states],
-                "lf_hf": [(power_spectrum_report.power_spectrum_bands.low_frequency_power / power_spectrum_report.power_spectrum_bands.high_frequency_power) for power_spectrum_report in self._spectres],
-                "hurst": [power_spectre_report.hurst_index for power_spectre_report in self._spectres],
+                "stress_index": [
+                    stress_state_report.stress_index for stress_state_report in self._states
+                ],
+                "lf_hf": [
+                    (
+                        power_spectrum_report.power_spectrum_bands.low_frequency_power
+                        / power_spectrum_report.power_spectrum_bands.high_frequency_power
+                    )
+                    for power_spectrum_report in self._spectres
+                ],
+                "hurst": [
+                    power_spectre_report.hurst_index for power_spectre_report in self._spectres
+                ],
                 "state": [stress_state_report.state for stress_state_report in self._states],
             }
         ).round(2)
@@ -138,6 +140,7 @@ class HrvPipeline(LogsMixIn):
         self._reset_log()
 
     def run(self) -> None:
+        """Orchestrates the pipeline."""
         for record in self.source.read_records():
             self._extend_log(self.source.log)
             record_filtered = self._filter_record(record)
@@ -149,4 +152,3 @@ class HrvPipeline(LogsMixIn):
             self._dump_log(record.name)
             self._reset_log()
         self._print_summary()
-

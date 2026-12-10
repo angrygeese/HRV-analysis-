@@ -3,7 +3,7 @@ from collections.abc import Callable
 from dataclasses import InitVar, dataclass, field
 from pathlib import Path
 
-import nolds
+import nolds  # type: ignore[import-untyped]  # у библиотеки нет аннотаций
 import numpy as np
 import pandas as pd
 
@@ -16,7 +16,6 @@ from modules.logs import LogMixIn
 
 
 class Report(ABC):
-
     def __init__(self):
         super().__init__()
 
@@ -24,29 +23,36 @@ class Report(ABC):
     def _generate_report(self):
         raise NotImplementedError
 
+
 @dataclass
 class Statistic:
     name: str
     descriptor: Callable
+    value: np.float64 = field(init=False)
+
 
 @dataclass
 class StatisticFromSample(Statistic):
+    """Defines interface to calculate statistic from sample data."""
+
     sample: InitVar[pd.Series]
-    value: float = field(init=False)
 
     def __post_init__(self, sample: pd.Series) -> None:
         self.value = self.descriptor(sample)
 
+
 @dataclass
 class StatisticFromStatistics(Statistic):
-    statistics: InitVar[tuple[float | np.ndarray, ...]]
-    value: float = field(init=False)
+    """Defines interface to calculate statistic from other sample statistic(s)."""
 
-    def __post_init__(self, statistics: tuple[StatisticFromSample, ...]) -> None:
+    statistics: InitVar[tuple[np.float64 | np.ndarray, ...]]
+
+    def __post_init__(self, statistics: tuple[np.float64 | np.ndarray, ...]) -> None:
         self.value = self.descriptor(*statistics)
 
+
 class StatisticalReport(Report, LogMixIn):
-    """Stores statistics for one sample."""
+    """Calculates and stores statistics for one sample."""
 
     def __init__(self, sample: pd.Series, output_dir: Path) -> None:
         super().__init__()
@@ -68,21 +74,21 @@ class StatisticalReport(Report, LogMixIn):
             sample=sample,
         )
         self.histogram = FigureHistogram(
-            data=(sample,),
+            data=(sample, None, None),
             outpur_dir=self.output_dir,
-            name=self.name,
+            name=self.name,  # type: ignore[arg-type]  # `self.name` - всегда `str`, т. к. исходно его возвращает pathlib.Path.stem (code/modules/source.py:63)
         )
         self.histogram.plot_figure()
         self.autocorrelation = FigureAutocorrelation(
-            data=(sample, self.mean.value),
+            data=(sample, self.mean.value, None),
             outpur_dir=self.output_dir,
-            name=self.name,
+            name=self.name,  # type: ignore[arg-type]  # `self.name` - всегда `str`, т. к. исходно его возвращает pathlib.Path.stem (code/modules/source.py:63)
         )
         self.autocorrelation.plot_figure()
         self.autocorrelation_coef = StatisticFromStatistics(
             name="Автокорреляция, сдвиг 1",
             descriptor=self.get_autocorrelation_coef,
-            statistics=tuple(),
+            statistics=(self.autocorrelation.x,),
         )
         self.cv = StatisticFromStatistics(
             name="Коэффициент вариации",
@@ -116,35 +122,32 @@ class StatisticalReport(Report, LogMixIn):
     def calculate_rmssd(sample: pd.Series) -> np.float64:
         return ((sample.diff().dropna() ** 2).mean()) ** 0.5
 
-    def get_autocorrelation_coef(self) -> np.float64:
-        return self.autocorrelation.x[1]
+    @staticmethod
+    def get_autocorrelation_coef(autocorrelation: np.ndarray) -> np.float64:
+        """Queries autocorrelation coefficient from autocorrelation data."""
+        return autocorrelation[1]
 
     @staticmethod
-    def calculate_cv(
-            sdnn: np.float64,
-            mean: np.float64
-    ) -> np.float64:
+    def calculate_cv(sdnn: np.float64, mean: np.float64) -> np.float64:
+        """Calculates coefficient of variation from mean and SDNN
+        (i. e. standart deviation for RR intervals record)."""
         return sdnn / mean * 100
 
     @staticmethod
     def calculate_a_mo(counts: np.ndarray) -> np.float64:
+        """Calculates amplitude of mode from histogram counts."""
         return (counts.max() / counts.sum()) * 100
 
     @staticmethod
-    def calculate_mo(
-            counts: np.ndarray,
-            bins: np.ndarray
-    ) -> np.float64:
+    def calculate_mo(counts: np.ndarray, bins: np.ndarray) -> np.float64:
+        """Calculates mode from histogram data."""
         mo_bin_lidx = np.argmax(counts)
         mo_bin_ridx = mo_bin_lidx + 1
         return (bins[mo_bin_lidx] + bins[mo_bin_ridx]) / 2
 
     @staticmethod
-    def calculate_mxdmn(
-            counts: np.ndarray,
-            bins: np.ndarray
-    ) -> np.float64:
-        first_nonzero_bin_lidx, last_nonzero_bin_lidx = np.flatnonzero(counts)[np.array([0,-1])]
+    def calculate_mxdmn(counts: np.ndarray, bins: np.ndarray) -> np.float64:
+        first_nonzero_bin_lidx, last_nonzero_bin_lidx = np.flatnonzero(counts)[np.array([0, -1])]
         last_nonzero_bin_ridx = last_nonzero_bin_lidx + 1
         return bins[last_nonzero_bin_ridx] - bins[first_nonzero_bin_lidx]
 
@@ -153,8 +156,9 @@ class StatisticalReport(Report, LogMixIn):
             if isinstance(statistic, Statistic):
                 self._log.write(f"{statistic.name}:\t{statistic.value:.2f}\n")
 
+
 class StressStateReport(Report, LogMixIn):
-    """Stores stress state parameters for one sample."""
+    """Calculates and stores stress state parameters for one sample."""
 
     SDNN_LOWER = 70
     SDNN_UPPER = 100
@@ -163,18 +167,20 @@ class StressStateReport(Report, LogMixIn):
 
     def __init__(self, stat_report: StatisticalReport) -> None:
         super().__init__()
-        self.si = stat_report
+        self.stress_index = stat_report
         self.state = stat_report
         self._generate_report()
 
     @property
-    def si(self) -> np.float64:
-        return self._si
+    def stress_index(self) -> np.float64:
+        return self._stress_index
 
-    @si.setter
-    def si(self, stat_report: StatisticalReport) -> None:
-        si = stat_report.a_mo.value / (2 * stat_report.mo.value * stat_report.mxdmn.value) * 1000000
-        self._si = si
+    @stress_index.setter
+    def stress_index(self, stat_report: StatisticalReport) -> None:
+        stress_index = (
+            stat_report.a_mo.value / (2 * stat_report.mo.value * stat_report.mxdmn.value) * 1000000
+        )
+        self._stress_index = stress_index
 
     @property
     def state(self) -> str:
@@ -189,17 +195,18 @@ class StressStateReport(Report, LogMixIn):
             variability_state = "нормальная вариабельность"
 
         stress_state = ""
-        if self.si > self.SI_UPPER:
+        if self.stress_index > self.SI_UPPER:
             stress_state = "напряжение"
-        elif self.si < self.SI_LOWER:
+        elif self.stress_index < self.SI_LOWER:
             stress_state = "расслабление"
 
         state = f"{variability_state}, {stress_state}" if stress_state else variability_state
         self._state = state
 
     def _generate_report(self) -> None:
-        self._log.write(f"Индекс напряжения регуляторных систем:\t{self.si:.2f}\n")
+        self._log.write(f"Индекс напряжения регуляторных систем:\t{self.stress_index:.2f}\n")
         self._log.write(f"Состояние:\t{self.state}\n")
+
 
 @dataclass
 class PowerSpectrumBands:
@@ -212,8 +219,9 @@ class PowerSpectrumBands:
     def __post_init__(self) -> None:
         self.total_power = np.sum(list(vars(self).values()))
 
+
 class PowerSpectrumReport(Report, LogMixIn):
-    """Stores power spectrum parameters for one sample."""
+    """Calculates and stores power spectrum parameters for one sample."""
 
     HF_LOWER = 0.15
     HF_UPPER = 0.4
@@ -232,7 +240,7 @@ class PowerSpectrumReport(Report, LogMixIn):
         self.power_spectrum = FigurePowerSpectrum(
             data=(sample, stat_report.mean.value, self.frequencies),
             outpur_dir=self.output_dir,
-            name=self.name,
+            name=self.name,  # type: ignore[arg-type]  # `self.name` - всегда `str`, т. к. исходно его возвращает pathlib.Path.stem (code/modules/source.py:63)
         )
         self.power_spectrum.plot_figure()
         self.power_spectrum_bands = self._analyze_bands()
@@ -243,10 +251,10 @@ class PowerSpectrumReport(Report, LogMixIn):
     def _analyze_bands(self) -> PowerSpectrumBands:
         two_sided_power = np.abs(np.power(self.power_spectrum.sample_fft, 2))
 
-        high_frequency_power = 0
-        low_frequency_power = 0
-        very_low_frequency_power = 0
-        ultra_low_frequency_power = 0
+        high_frequency_power = np.float64(0.0)
+        low_frequency_power = np.float64(0.0)
+        very_low_frequency_power = np.float64(0.0)
+        ultra_low_frequency_power = np.float64(0.0)
 
         for idx, frequency in enumerate(self.frequencies):
             if frequency >= self.HF_LOWER and frequency < self.HF_UPPER:
@@ -262,17 +270,31 @@ class PowerSpectrumReport(Report, LogMixIn):
             high_frequency_power,
             low_frequency_power,
             very_low_frequency_power,
-            ultra_low_frequency_power
+            ultra_low_frequency_power,
         )
 
     def _generate_report(self) -> None:
         self._log.write(f"Общая мощность:\t{self.power_spectrum_bands.total_power:.2f}\n")
-        self._log.write(f"Высокочастотный диапазон:\t{(self.power_spectrum_bands.high_frequency_power / self.power_spectrum_bands.total_power):.2f}\n")
-        self._log.write(f"Низкочастотный диапазон:\t{(self.power_spectrum_bands.low_frequency_power / self.power_spectrum_bands.total_power):.2f}\n")
-        self._log.write(f"Очень низкочастотный диапазон:\t{(self.power_spectrum_bands.very_low_frequency_power / self.power_spectrum_bands.total_power):.2f}\n")
-        self._log.write(f"Ультра низкочастотный компонент:\t{(self.power_spectrum_bands.ultra_low_frequency_power / self.power_spectrum_bands.total_power):.2f}\n")
-        self._log.write(f"Индекс централизации:\t{((self.power_spectrum_bands.very_low_frequency_power + self.power_spectrum_bands.low_frequency_power) / self.power_spectrum_bands.high_frequency_power):.2f}\n")
-        self._log.write(f"Индекс вагосимпатического взаимодействия:\t{(self.power_spectrum_bands.low_frequency_power / self.power_spectrum_bands.high_frequency_power):.2f}\n")
-        self._log.write(f"Индекс активации подкорковых нервных центров:\t{(self.power_spectrum_bands.low_frequency_power / self.power_spectrum_bands.very_low_frequency_power):.2f}\n")
+        self._log.write(
+            f"Высокочастотный диапазон:\t{(self.power_spectrum_bands.high_frequency_power / self.power_spectrum_bands.total_power):.2f}\n"
+        )
+        self._log.write(
+            f"Низкочастотный диапазон:\t{(self.power_spectrum_bands.low_frequency_power / self.power_spectrum_bands.total_power):.2f}\n"
+        )
+        self._log.write(
+            f"Очень низкочастотный диапазон:\t{(self.power_spectrum_bands.very_low_frequency_power / self.power_spectrum_bands.total_power):.2f}\n"
+        )
+        self._log.write(
+            f"Ультра низкочастотный компонент:\t{(self.power_spectrum_bands.ultra_low_frequency_power / self.power_spectrum_bands.total_power):.2f}\n"
+        )
+        self._log.write(
+            f"Индекс централизации:\t{((self.power_spectrum_bands.very_low_frequency_power + self.power_spectrum_bands.low_frequency_power) / self.power_spectrum_bands.high_frequency_power):.2f}\n"
+        )
+        self._log.write(
+            f"Индекс вагосимпатического взаимодействия:\t{(self.power_spectrum_bands.low_frequency_power / self.power_spectrum_bands.high_frequency_power):.2f}\n"
+        )
+        self._log.write(
+            f"Индекс активации подкорковых нервных центров:\t{(self.power_spectrum_bands.low_frequency_power / self.power_spectrum_bands.very_low_frequency_power):.2f}\n"
+        )
         self._log.write(f"Индекс Херста:\t{self.hurst_index:.2f}\n")
         self._log.write(f"Показатель флуктуации a:\t{self.fluctuation:.2f}\n")
