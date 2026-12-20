@@ -129,16 +129,16 @@ class FigureScatter(FigureXY):
     X_LIM = Y_LIM = (400, 1300)
     IDENTITY_LINE_COORDS: range = range(400, 1300, 1)
     REF_MO = 975
-    REF_ELLIPSE = Ellipse(
-            xy=(float(REF_MO), float(REF_MO)),
-            width=300,
-            height=110,
-            edgecolor="r",
-            fc="None",
-            ls="solid",
-            lw=3,
-            angle=45,
-        )
+    REF_ELLIPSE = {
+            "xy": (float(REF_MO), float(REF_MO)),
+            "width": 300,
+            "height": 110,
+            "edgecolor": "r",
+            "fc": "None",
+            "ls": "solid",
+            "lw": 3,
+            "angle": 45,
+        }
 
     def __init__(
         self,
@@ -171,7 +171,9 @@ class FigureScatter(FigureXY):
 
         ax = plt.gca()
 
-        ax.add_patch(self.REF_ELLIPSE)
+        ellipse = Ellipse(**self.REF_ELLIPSE)
+
+        ax.add_patch(ellipse)
         plt.savefig(self.filename)
         plt.close()
 
