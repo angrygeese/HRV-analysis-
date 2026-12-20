@@ -1,4 +1,4 @@
-"""Wrappers for drawing two-dimensional figures."""
+"""Wrappers to plot two-dimensional figures."""
 
 from abc import ABC, abstractmethod
 from pathlib import Path
@@ -10,7 +10,7 @@ from scipy.interpolate import CubicSpline
 
 
 class FigureXY(ABC):
-    """Defines common logic for drawing two-dimensional figures."""
+    """Defines common logic to plot two-dimensional figures."""
 
     FILENAME_PREFIX: str
     FIGSIZE: tuple[int, int] = (20, 8)
