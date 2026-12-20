@@ -1,5 +1,6 @@
-from modules.logs import LogMixIn, LogsMixIn
-from modules.sources import CsvSource
+"""Pipeline for analysis of heart rate variability."""
+
+
 from modules.figures import (
     FigureAutocorrelation,
     FigureCardiorhythmogram,
@@ -8,20 +9,19 @@ from modules.figures import (
     FigurePulsogram,
     FigureScatter,
 )
-from modules.reports import (
-    StatisticalReport,
-    StatisticFromSample,
-    StatisticFromStatistics,
-    StressStateReport,
-    PowerSpectrumBands,
-    PowerSpectrumReport,
-)
 from modules.hrv_pipeline import HrvPipeline
-
+from modules.logs import LogMixin
+from modules.reports import (
+    FrequencyBandsReport,
+    PowerSpectrumReport,
+    Statistic,
+    StatisticalReport,
+    StressStateReport,
+)
+from modules.sources import CsvSource
+from modules.thresholds import Interval, Threshold, Thresholds
 
 __all__ = [
-    "LogMixIn",
-    "LogsMixIn",
     "CsvSource",
     "FigureAutocorrelation",
     "FigureCardiorhythmogram",
@@ -29,11 +29,14 @@ __all__ = [
     "FigurePowerSpectrum",
     "FigurePulsogram",
     "FigureScatter",
-    "StatisticalReport",
-    "StatisticFromSample",
-    "StatisticFromStatistics",
-    "StressStateReport",
-    "PowerSpectrumBands",
-    "PowerSpectrumReport",
+    "FrequencyBandsReport",
     "HrvPipeline",
+    "Interval",
+    "LogMixin",
+    "PowerSpectrumReport",
+    "Statistic",
+    "StatisticalReport",
+    "StressStateReport",
+    "Threshold",
+    "Thresholds",
 ]

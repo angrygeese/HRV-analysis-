@@ -1,6 +1,5 @@
-"""
-Pipeline for HRV analysis.
-"""
+"""Pipeline for analysis of heart rate variability."""
+
 
 import argparse
 from pathlib import Path
