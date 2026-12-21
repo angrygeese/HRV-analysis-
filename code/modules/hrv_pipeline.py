@@ -14,6 +14,7 @@ from modules.sources import Source
 class HrvPipeline(LogMixin):
     """Pipeline for analysis of heart rate variability."""
 
+    RECORD_LEN_MIN = 2
     NN_LEN_MIN = 300
     NN_LEN_MAX = 2000
     NN_RATIO = 0.2
@@ -41,7 +42,7 @@ class HrvPipeline(LogMixin):
         self._output_dir.mkdir(parents=True, exist_ok=True)
 
     def _filter_record(self, rr_intervals: pd.Series) -> pd.Series | None:
-        if rr_intervals.empty or rr_intervals.size < 2:
+        if rr_intervals.empty or rr_intervals.size < self.RECORD_LEN_MIN:
             return None
         subject_name = str(rr_intervals.name)
         rr_intervals_clean = rr_intervals[

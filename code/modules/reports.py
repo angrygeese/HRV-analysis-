@@ -2,10 +2,10 @@
 
 import operator
 from abc import ABC, abstractmethod
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from math import inf
 from pathlib import Path
-from typing import Iterator
 
 import nolds
 import numpy as np
@@ -30,9 +30,14 @@ class Report(ABC):
 
 
 class NamedReport(Report, LogMixin):
-    """Defines common logic for report."""
+    """Defines common logic for report for named sample."""
 
     def __init__(self, sample: pd.Series):
+        """Stores sample name and initializes log with it.
+
+        Args:
+            sample: record containing NN intervals from one subject.
+        """
         super().__init__()
         self.name = str(sample.name)
         self._init_log(self.name)
@@ -184,6 +189,7 @@ class StressStateReport(NamedReport):
         """Calculates stress state metrics for given record.
 
         Args:
+            sample: record containing NN intervals from one subject.
             stat_report: report containing statistics for NN intervals from one subject.
         """
         super().__init__(sample)
@@ -214,7 +220,9 @@ class StressStateReport(NamedReport):
 
     def generate_report(self) -> None:
         """Writes key parameters to log."""
-        self._log[self.name].write(f"Индекс напряжения регуляторных систем:\t{self.stress_index:.2f}\n")
+        self._log[self.name].write(
+            f"Индекс напряжения регуляторных систем:\t{self.stress_index:.2f}\n"
+        )
         self._log[self.name].write(f"Состояние:\t{self.state}\n")
 
 
@@ -322,6 +330,7 @@ class Reports:
     power_spectrum: PowerSpectrumReport
 
     def __post_init__(self) -> None:
+        """Checks whetever all reports belong to the same sample and generates reports."""
         if not (self.statistical.name == self.stress_state.name == self.power_spectrum.name):
             raise NameError("All reports must belong to the same sample.")
         self.name = self.statistical.name
@@ -333,5 +342,6 @@ class Reports:
         """Allows iteration over all reports for current sample."""
         return iter([self.statistical, self.stress_state, self.power_spectrum])
 
-    def to_dict(self):
+    def to_dict(self) -> dict[str, "Reports"]:
+        """Returns dictionary where key is subject name, value is Reports instance."""
         return {self.name: self}

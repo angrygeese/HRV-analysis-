@@ -1,9 +1,8 @@
 """Implements thresholds and intervals to validate values."""
 
 import operator
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import InitVar, dataclass, field
-from typing import Iterator
 
 import numpy as np
 import pandas as pd

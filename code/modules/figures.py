@@ -1,6 +1,7 @@
 """Wrappers to plot two-dimensional figures."""
 
 from abc import ABC, abstractmethod
+from dataclasses import dataclass
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -122,23 +123,32 @@ class FigureAutocorrelation(FigureXY):
         plt.savefig(self.filename)
         plt.close()
 
+
+@dataclass(frozen=True)
+class RefEllipse:
+    """Reference ellipse for scatterplot."""
+    xy: tuple[float, float] = (975.00, 975.00)
+    width: int = 300
+    height: int = 110
+    edgecolor: str = "r"
+    fc: str = "None"
+    ls: str = "solid"
+    lw: int = 3
+    angle: int = 45
+
+    def to_dict(self) -> dict:
+        """Converts attributes and corresponding values to dictionary."""
+        return self.__dict__.copy()
+
+
 class FigureScatter(FigureXY):
     """Plots scatterplot."""
 
     FILENAME_PREFIX: str = "hrv_scatter"
-    X_LIM = Y_LIM = (400, 1300)
+    X_LIM: tuple[int, int] = (400, 1300)
+    Y_LIM: tuple[int, int] = X_LIM
     IDENTITY_LINE_COORDS: range = range(400, 1300, 1)
-    REF_MO = 975
-    REF_ELLIPSE = {
-            "xy": (float(REF_MO), float(REF_MO)),
-            "width": 300,
-            "height": 110,
-            "edgecolor": "r",
-            "fc": "None",
-            "ls": "solid",
-            "lw": 3,
-            "angle": 45,
-        }
+    REF_ELLIPSE = RefEllipse()
 
     def __init__(
         self,
@@ -171,7 +181,7 @@ class FigureScatter(FigureXY):
 
         ax = plt.gca()
 
-        ellipse = Ellipse(**self.REF_ELLIPSE)
+        ellipse = Ellipse(**self.REF_ELLIPSE.to_dict())
 
         ax.add_patch(ellipse)
         plt.savefig(self.filename)
