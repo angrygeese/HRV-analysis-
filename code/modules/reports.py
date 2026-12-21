@@ -80,7 +80,7 @@ class StatisticalReport(NamedReport):
         self.histogram = FigureHistogram(
             data=(self.counts, self.bins),
             outpur_dir=self.output_dir,
-            name=str(self.name),
+            name=self.name,
         )
         self.autocorrelation = self.calculate_autocorrelation(sample, self.mean.value)
         self.autocorrelation_coef = Statistic(
@@ -90,7 +90,7 @@ class StatisticalReport(NamedReport):
         self.autocorrelation_figure = FigureAutocorrelation(
             data=(self.autocorrelation, np.arange(self.autocorrelation.size)),
             outpur_dir=self.output_dir,
-            name=str(self.name),
+            name=self.name,
         )
         self.cv = Statistic(
             label="Коэффициент вариации",
@@ -196,10 +196,14 @@ class StressStateReport(NamedReport):
         self.stress_index = self._calculate_stress_index(stat_report)
         self.variability = self._identify_variability(stat_report)
         self.stress_state = self._identify_stress_state()
+
+    @property
+    def state(self) -> str:
         if self.stress_state == "None":
-            self.state = self.variability
+            state = self.variability
         else:
-            self.state = f"{self.variability}, {self.stress_state}"
+            state = f"{self.variability}, {self.stress_state}"
+        return state
 
     def _calculate_stress_index(self, stat_report: StatisticalReport) -> float | np.float64:
         return (
@@ -274,11 +278,22 @@ class FrequencyBandsReport(Report):
 class PowerSpectrumReport(NamedReport):
     """Calculates and stores power spectrum metrics for current sample."""
 
-    FREQUENCY_BANDS = Thresholds(
-        Interval(Threshold(0.15, operator.ge), Threshold(0.4, operator.lt)),
-        Interval(Threshold(0.04, operator.ge), Threshold(0.15, operator.lt)),
-        Interval(Threshold(0.015, operator.ge), Threshold(0.04, operator.lt)),
-        Interval(Threshold(0.0, operator.ge), Threshold(0.015, operator.lt)),
+    FREQUENCY_BANDS = pd.Series(
+        data={
+            "high_frequency_power": Interval(
+                Threshold(0.15, operator.ge), Threshold(0.4, operator.lt)
+            ),
+            "low_frequency_power": Interval(
+                Threshold(0.04, operator.ge), Threshold(0.15, operator.lt)
+            ),
+            "very_low_frequency_power": Interval(
+                Threshold(0.015, operator.ge), Threshold(0.04, operator.lt)
+            ),
+            "ultra_low_frequency_power": Interval(
+                Threshold(0.0, operator.ge), Threshold(0.015, operator.lt)
+            ),
+        },
+        dtype=object,
     )
 
     def __init__(self, sample: pd.Series, stat_report: StatisticalReport, output_dir: Path):
@@ -296,7 +311,7 @@ class PowerSpectrumReport(NamedReport):
         self.power_spectrum = FigurePowerSpectrum(
             data=(self.sample_fft, self.frequencies),
             outpur_dir=self.output_dir,
-            name=str(self.name),
+            name=self.name,
         )
         self.frequency_bands = self._analyze_bands()
         self.hurst_index = nolds.hurst_rs(sample)
@@ -308,12 +323,18 @@ class PowerSpectrumReport(NamedReport):
 
     def _analyze_bands(self) -> FrequencyBandsReport:
         two_sided_power = np.abs(np.power(self.sample_fft, 2))
-        frequency_bands_power = pd.Series(np.zeros(4))
+        frequency_bands_power = pd.Series(data=np.zeros(4), index=self.FREQUENCY_BANDS.index)
 
         for idx, frequency in enumerate(self.frequencies):
-            frequency_bands_power[self.FREQUENCY_BANDS.validate(frequency)] += two_sided_power[idx]
+            frequency_bands_power[
+                self.FREQUENCY_BANDS.index[
+                    Thresholds(*self.FREQUENCY_BANDS.array).validate(frequency)
+                ]
+            ] += two_sided_power[idx]
 
-        return FrequencyBandsReport(*frequency_bands_power)
+        return FrequencyBandsReport(
+            **dict(zip(frequency_bands_power.index.astype(str), frequency_bands_power.array))
+        )
 
     def generate_report(self) -> None:
         """Writes key parameters to log."""
