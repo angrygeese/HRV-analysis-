@@ -73,15 +73,17 @@ class TextSource(Source):
             StopIteration: no more paths in the `input_files` attribute.
         """
         input_file = next(self.input_files)
-        self._log.write(f"====={input_file}=====\n")
+        subject_name = input_file.stem
+        self._init_log(subject_name)
+        self._log[subject_name].write(f"====={input_file}=====\n")
         rr_intervals = pd.read_csv(
             input_file,
             delimiter=self.delimeter,
             usecols=self.col,
             header=None,
-            names=[input_file.stem],
-        )[input_file.stem]
-        self._log.write(f"Прочитано интервалов:\t{rr_intervals.size}\n")
+            names=[subject_name],
+        )[subject_name]
+        self._log[subject_name].write(f"Прочитано интервалов:\t{rr_intervals.size}\n")
 
         return rr_intervals
 
@@ -97,7 +99,6 @@ class TextSource(Source):
             except StopIteration:
                 break
             yield record
-            self._reset_log()
 
 
 class CsvSource(TextSource):

@@ -3,6 +3,7 @@
 import operator
 from collections.abc import Callable
 from dataclasses import InitVar, dataclass, field
+from typing import Iterator
 
 import numpy as np
 import pandas as pd
@@ -114,17 +115,21 @@ class Interval:
 
 @dataclass(init=False)
 class Thresholds:
-    """Creates series of thresholds and/or intervals."""
+    """Creates series of thresholds/intervals."""
 
     thresholds: tuple[Threshold | Interval, ...]
 
     def __init__(self, *thresholds: Threshold | Interval) -> None:
-        """Combines several thresholds and/or intervals into list.
+        """Combines several thresholds/intervals into list.
 
         Args:
             thresholds: any number of valid thresholds/intervals.
         """
         self.thresholds = thresholds
+
+    def __iter__(self) -> Iterator:
+        """Allows iteration over all thresholds/intervals."""
+        return iter(self.thresholds)
 
     def validate(self, value: float | np.float64) -> list[bool]:
         """Validates whether the value meets each thresholds or falls within each intervals.
@@ -137,5 +142,5 @@ class Thresholds:
             each interval.
         """
         return [
-            threshold.validate(value) for threshold in self.thresholds
+            threshold.validate(value) for threshold in self
         ]

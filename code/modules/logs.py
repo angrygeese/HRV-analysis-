@@ -4,24 +4,25 @@ from io import StringIO
 
 
 class LogMixin:
-    """Mixin that adds logging functionality with single log."""
+    """Mixin that adds logging functionality."""
 
-    _log: StringIO
+    _log: dict[str, StringIO]
 
     def __init__(self) -> None:
         """Creates log."""
-        self._log = StringIO()
+        self._log = {}
 
     @property
-    def log(self) -> StringIO:
-        """In-memory text stream used as log."""
+    def log(self) -> dict[str, StringIO]:
+        """Dictionary where key is subject name, value is in-memory text stream used as log."""
         return self._log
 
-    def _extend_log(self, another_log: StringIO) -> None:
-        self._log.write(another_log.getvalue())
+    def _init_log(self, subject: str):
+        self.log[subject] = StringIO()
 
-    def _reset_log(self) -> None:
-        self._log = StringIO()
+    def _extend_log(self, subject: str, *another_logs: dict[str, StringIO]) -> None:
+        for another_log in another_logs:
+            self.log[subject].write(another_log[subject].getvalue())
 
-    def _print_log(self) -> None:
-        print(self._log.getvalue())
+    def _print_log(self, subject: str) -> None:
+        print(self.log[subject].getvalue())

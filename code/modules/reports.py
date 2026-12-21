@@ -5,6 +5,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from math import inf
 from pathlib import Path
+from typing import Iterator
 
 import nolds
 import numpy as np
@@ -28,6 +29,15 @@ class Report(ABC):
         raise NotImplementedError
 
 
+class NamedReport(Report, LogMixin):
+    """Defines common logic for report."""
+
+    def __init__(self, sample: pd.Series):
+        super().__init__()
+        self.name = str(sample.name)
+        self._init_log(self.name)
+
+
 @dataclass
 class Statistic:
     """Bounds statistic value to specified label."""
@@ -35,8 +45,8 @@ class Statistic:
     value: float | np.float64
 
 
-class StatisticalReport(Report, LogMixin):
-    """Calculates and stores statistics for one sample."""
+class StatisticalReport(NamedReport):
+    """Calculates and stores statistics for current sample."""
 
     BINS = range(400, 1300, 50)
 
@@ -47,8 +57,7 @@ class StatisticalReport(Report, LogMixin):
             sample: record containing NN intervals from one subject.
             output_dir: folder to store figures.
         """
-        super().__init__()
-        self.name: str = str(sample.name)
+        super().__init__(sample)
         self.output_dir = output_dir
         self.mean = Statistic(
             label="Среднее значение",
@@ -142,45 +151,49 @@ class StatisticalReport(Report, LogMixin):
         """Writes all statistics that were bound to some label in log."""
         for statistic in vars(self).values():
             if isinstance(statistic, Statistic):
-                self._log.write(f"{statistic.label}:\t{statistic.value:.2f}\n")
+                self._log[self.name].write(f"{statistic.label}:\t{statistic.value:.2f}\n")
 
 
-class StressStateReport(Report, LogMixin):
-    """Calculates and stores stress state metrics for one sample."""
+class StressStateReport(NamedReport):
+    """Calculates and stores stress state metrics for current sample."""
 
-    VARIABILITY_INTERVALS = Thresholds(
-        Interval(Threshold(0, operator.ge), Threshold(70, operator.le)),
-        Interval(Threshold(70, operator.gt), Threshold(100, operator.lt)),
-        Interval(Threshold(100, operator.ge), Threshold(inf, operator.lt)),
-    )
     VARIABILITIES = pd.Series(
-        (
-            "сниженная вариабельность",
-            "нормальная вариабельность",
-            "повышенная вариабельность",
-        )
+        data={
+            "сниженная вариабельность": Interval(
+                Threshold(0, operator.ge), Threshold(70, operator.lt)
+            ),
+            "нормальная вариабельность": Interval(
+                Threshold(70, operator.ge), Threshold(100, operator.lt)
+            ),
+            "повышенная вариабельность": Interval(
+                Threshold(100, operator.ge), Threshold(inf, operator.lt)
+            ),
+        },
+        dtype=object,
     )
-    STRESS_STATE_INTERVALS = Thresholds(
-        Interval(Threshold(0, operator.ge), Threshold(30, operator.lt)),
-        Interval(Threshold(30, operator.ge), Threshold(35, operator.le)),
-        Interval(Threshold(35, operator.gt), Threshold(inf, operator.lt)),
+    STRESS_STATES = pd.Series(
+        {
+            "расслабление": Interval(Threshold(0, operator.ge), Threshold(30, operator.lt)),
+            None : Interval(Threshold(30, operator.ge), Threshold(35, operator.le)),
+            "напряжение": Interval(Threshold(35, operator.gt), Threshold(inf, operator.lt)),
+        },
+        dtype=object,
     )
-    STRESS_STATES = pd.Series(("расслабление", "", "напряжение"))
 
-    def __init__(self, stat_report: StatisticalReport) -> None:
+    def __init__(self, sample: pd.Series, stat_report: StatisticalReport) -> None:
         """Calculates stress state metrics for given record.
 
         Args:
             stat_report: report containing statistics for NN intervals from one subject.
         """
-        super().__init__()
+        super().__init__(sample)
         self.stress_index = self._calculate_stress_index(stat_report)
         self.variability = self._identify_variability(stat_report)
         self.stress_state = self._identify_stress_state()
-        if self.stress_state:
-            self.state = f"{self.variability}, {self.stress_state}"
-        else:
+        if self.stress_state == "None":
             self.state = self.variability
+        else:
+            self.state = f"{self.variability}, {self.stress_state}"
 
     def _calculate_stress_index(self, stat_report: StatisticalReport) -> float | np.float64:
         return (
@@ -188,26 +201,26 @@ class StressStateReport(Report, LogMixin):
         )
 
     def _identify_variability(self, stat_report: StatisticalReport) -> str:
-        variability = self.VARIABILITIES[
-            self.VARIABILITY_INTERVALS.validate(stat_report.sdnn.value)
+        variability = self.VARIABILITIES.index[
+            Thresholds(*self.VARIABILITIES.array).validate(stat_report.sdnn.value)
         ]
-        return variability.to_string(index=False)
+        return str(*variability)
 
     def _identify_stress_state(self) -> str:
-        stress_state = self.STRESS_STATES[
-            self.STRESS_STATE_INTERVALS.validate(self.stress_index)
+        stress_state = self.STRESS_STATES.index[
+            Thresholds(*self.STRESS_STATES.array).validate(self.stress_index)
         ]
-        return stress_state.to_string(index=False)
+        return str(*stress_state)
 
     def generate_report(self) -> None:
         """Writes key parameters to log."""
-        self._log.write(f"Индекс напряжения регуляторных систем:\t{self.stress_index:.2f}\n")
-        self._log.write(f"Состояние:\t{self.state}\n")
+        self._log[self.name].write(f"Индекс напряжения регуляторных систем:\t{self.stress_index:.2f}\n")
+        self._log[self.name].write(f"Состояние:\t{self.state}\n")
 
 
 @dataclass
 class FrequencyBandsReport(Report):
-    """Calculates and stores information about frequency bands power for one sample."""
+    """Calculates and stores information about frequency bands power for current sample."""
 
     high_frequency_power: float | np.float64
     low_frequency_power: float | np.float64
@@ -217,39 +230,41 @@ class FrequencyBandsReport(Report):
 
     def __post_init__(self) -> None:
         """Calculates total power."""
-        self.total_power: np.float64 = np.sum(list(vars(self).values()))
+        self.total_power: np.float64 = np.sum(
+            [
+                self.high_frequency_power,
+                self.low_frequency_power,
+                self.very_low_frequency_power,
+                self.ultra_low_frequency_power,
+            ]
+        )
 
     def generate_report(self) -> None:
         """Calculates key parameters and saves them as a string record."""
         self.report: str = pd.Series(
-            data=(
-                self.total_power,
-                self.high_frequency_power / self.total_power,
-                self.low_frequency_power / self.total_power,
-                self.very_low_frequency_power / self.total_power,
-                self.ultra_low_frequency_power / self.total_power,
-                (
+            {
+                'Общая мощность:': self.total_power,
+                'Высокочастотный диапазон:': self.high_frequency_power / self.total_power,
+                'Низкочастотный диапазон:': self.low_frequency_power / self.total_power,
+                'Очень низкочастотный диапазон:': self.very_low_frequency_power / self.total_power,
+                'Ультра низкочастотный компонент:': (
+                    self.ultra_low_frequency_power / self.total_power
+                ),
+                'Индекс централизации:': (
                     self.very_low_frequency_power + self.low_frequency_power
                 ) / self.high_frequency_power,
-                self.low_frequency_power / self.high_frequency_power,
-                self.low_frequency_power / self.very_low_frequency_power,
-
-            ),
-            index=(
-                "Общая мощность:",
-                "Высокочастотный диапазон:",
-                "Низкочастотный диапазон:",
-                "Очень низкочастотный диапазон:",
-                "Ультра низкочастотный компонент:",
-                "Индекс централизации:",
-                "Индекс вагосимпатического взаимодействия:",
-                "Индекс активации подкорковых нервных центров:",
-            )
+                'Индекс вагосимпатического взаимодействия:': (
+                    self.low_frequency_power / self.high_frequency_power
+                ),
+                'Индекс активации подкорковых нервных центров:': (
+                    self.low_frequency_power / self.very_low_frequency_power
+                ),
+            }
         ).round(2).to_string()
 
 
-class PowerSpectrumReport(Report, LogMixin):
-    """Calculates and stores power spectrum metrics for one sample."""
+class PowerSpectrumReport(NamedReport):
+    """Calculates and stores power spectrum metrics for current sample."""
 
     FREQUENCY_BANDS = Thresholds(
         Interval(Threshold(0.15, operator.ge), Threshold(0.4, operator.lt)),
@@ -266,8 +281,7 @@ class PowerSpectrumReport(Report, LogMixin):
             stat_report: report containing statistics for given record.
             output_dir: folder to store figures.
         """
-        super().__init__()
-        self.name: str = str(sample.name)
+        super().__init__(sample)
         self.output_dir = output_dir
         self.frequencies = np.fft.fftfreq(sample.shape[-1])
         self.sample_fft = self._calculate_fft(sample, stat_report)
@@ -296,13 +310,28 @@ class PowerSpectrumReport(Report, LogMixin):
     def generate_report(self) -> None:
         """Writes key parameters to log."""
         self.frequency_bands.generate_report()
-        self._log.write(f"{self.frequency_bands.report}\n")
-        self._log.write(f"Индекс Херста:\t{self.hurst_index:.2f}\n")
-        self._log.write(f"Показатель флуктуации a:\t{self.fluctuation:.2f}\n")
+        self._log[self.name].write(f"{self.frequency_bands.report}\n")
+        self._log[self.name].write(f"Индекс Херста:\t{self.hurst_index:.2f}\n")
+        self._log[self.name].write(f"Показатель флуктуации a:\t{self.fluctuation:.2f}\n")
 
 @dataclass
 class Reports:
-    """Stores all types of reports defined above."""
-    statistics: list[StatisticalReport] = field(default_factory=list)
-    states: list[StressStateReport] = field(default_factory=list)
-    spectres: list[PowerSpectrumReport] = field(default_factory=list)
+    """Stores all types of reports defined above for current sample."""
+    statistical: StatisticalReport
+    stress_state: StressStateReport
+    power_spectrum: PowerSpectrumReport
+
+    def __post_init__(self) -> None:
+        if not (self.statistical.name == self.stress_state.name == self.power_spectrum.name):
+            raise NameError("All reports must belong to the same sample.")
+        self.name = self.statistical.name
+        self.statistical.generate_report()
+        self.stress_state.generate_report()
+        self.power_spectrum.generate_report()
+
+    def __iter__(self) -> Iterator:
+        """Allows iteration over all reports for current sample."""
+        return iter([self.statistical, self.stress_state, self.power_spectrum])
+
+    def to_dict(self):
+        return {self.name: self}
