@@ -199,6 +199,7 @@ class StressStateReport(NamedReport):
 
     @property
     def state(self) -> str:
+        """Complex stress state."""
         if self.stress_state == "None":
             state = self.variability
         else:
@@ -333,7 +334,13 @@ class PowerSpectrumReport(NamedReport):
             ] += two_sided_power[idx]
 
         return FrequencyBandsReport(
-            **dict(zip(frequency_bands_power.index.astype(str), frequency_bands_power.array))
+            **dict(
+                zip(
+                    frequency_bands_power.index.astype(str),
+                    frequency_bands_power.array,
+                    strict=True
+                )
+            )
         )
 
     def generate_report(self) -> None:

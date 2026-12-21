@@ -152,7 +152,11 @@ class HrvPipeline(LogMixin):
             self._extend_log(subject_name, self.source.log)
             record_filtered = self._filter_record(record)
             if record_filtered is not None:
-                self._calculate_metrics(record_filtered)
-                self._plot_figures(record_filtered)
-                self._print_log(subject_name)
+                try:
+                    self._calculate_metrics(record_filtered)
+                    self._plot_figures(record_filtered)
+                    self._print_log(subject_name)
+                except Exception as generic_error:
+                    print(f"Generic error after record filtration step: {generic_error}")
+                    continue
         self._print_summary()
