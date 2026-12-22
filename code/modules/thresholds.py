@@ -140,6 +140,4 @@ class Thresholds:
             list: boolean mask indicating whether the value meets each threshold or falls within
             each interval.
         """
-        return [
-            threshold.validate(value) for threshold in self
-        ]
+        return [threshold.validate(value) for threshold in self]

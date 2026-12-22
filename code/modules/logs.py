@@ -10,7 +10,7 @@ class LogMixin:
 
     def __init__(self) -> None:
         """Creates log."""
-        self._log = {}
+        self._log: dict[str, StringIO] = {}
 
     @property
     def log(self) -> dict[str, StringIO]:
