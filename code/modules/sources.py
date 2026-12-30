@@ -74,7 +74,6 @@ class TextSource(Source):
         """
         input_file = next(self.input_files)
         subject_name = input_file.stem
-        self._init_log(subject_name)
         self._log[subject_name].write(f"====={input_file}=====\n")
         rr_intervals = pd.read_csv(
             input_file,

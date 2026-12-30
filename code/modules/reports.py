@@ -40,7 +40,6 @@ class NamedReport(Report, LogMixin):
         """
         super().__init__()
         self.name = sample_name
-        self._init_log(self.name)
 
 
 @dataclass

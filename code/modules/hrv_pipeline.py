@@ -152,7 +152,6 @@ class HrvPipeline(LogMixin):
                 summary["hurst"].append(pd.NA)
                 summary["state"].append(pd.NA)
 
-        self._init_log(filename_prefix)
         self._log[filename_prefix].write("=====  Сводка  =====\n")
         summary_df = pd.DataFrame(summary).round(2)
         summary_df.to_csv(f"{self.output_dir}/{filename_prefix}.csv", index=False)
@@ -164,7 +163,6 @@ class HrvPipeline(LogMixin):
         for record in self.source.read_records():
             try:
                 subject_name = str(record.name)
-                self._init_log(subject_name)
                 self._extend_log(subject_name, self.source.log)
                 record_filtered = self._filter_record(record)
             except Exception as generic_error:

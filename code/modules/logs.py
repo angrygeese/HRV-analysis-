@@ -1,5 +1,6 @@
 """Implemets logging functionality."""
 
+from collections import defaultdict
 from io import StringIO
 
 
@@ -10,15 +11,12 @@ class LogMixin:
 
     def __init__(self) -> None:
         """Creates log."""
-        self._log: dict[str, StringIO] = {}
+        self._log: dict[str, StringIO] = defaultdict(StringIO)
 
     @property
     def log(self) -> dict[str, StringIO]:
         """Dictionary where key is subject name, value is in-memory text stream used as log."""
         return self._log
-
-    def _init_log(self, subject: str) -> None:
-        self.log[subject] = StringIO()
 
     def _extend_log(self, subject: str, *another_logs: dict[str, StringIO]) -> None:
         for another_log in another_logs:
