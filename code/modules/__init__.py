@@ -1,6 +1,5 @@
 """Pipeline for analysis of heart rate variability."""
 
-
 from modules.figures import (
     FigureAutocorrelation,
     FigureCardiorhythmogram,

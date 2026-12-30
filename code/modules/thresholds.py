@@ -43,10 +43,10 @@ class Threshold:
     def sign(self, sign: SignFunc) -> None:
         if sign not in THRESHOLD_FUNCS.array:
             raise ValueError(
-            f"""Incorrect sign: sign must be one of the following comparison functions
-            from the `operator` module:
-            {THRESHOLD_FUNCS.to_string(index=False)}
-            """
+                f"""Incorrect sign: sign must be one of the following comparison functions
+                from the `operator` module:
+                {THRESHOLD_FUNCS.to_string(index=False)}
+                """
             )
         self._sign = sign
 
@@ -70,8 +70,7 @@ class Interval:
             endpoint_2: threshold representing the other endpoint of the interval.
         """
         self.endpoint_lower, self.endpoint_upper = sorted(
-            (endpoint_1, endpoint_2),
-            key=lambda threshold: threshold.threshold_value
+            (endpoint_1, endpoint_2), key=lambda threshold: threshold.threshold_value
         )
 
     @property
@@ -83,7 +82,7 @@ class Interval:
     def endpoint_lower(self, threshold: Threshold) -> None:
         if threshold.sign not in THRESHOLD_FUNCS[[">", ">="]].array:
             raise ValueError(
-                "Incorrect innerval: value must be considered greater than or equal to " \
+                "Incorrect innerval: value must be considered greater than or equal to "
                 "lower endpoint."
             )
         self._endpoint_lower = threshold
@@ -97,7 +96,7 @@ class Interval:
     def endpoint_upper(self, threshold: Threshold) -> None:
         if threshold.sign not in THRESHOLD_FUNCS[["<", "<="]].array:
             raise ValueError(
-                "Incorrect innerval: value must be considered lesser than or equal to " \
+                "Incorrect innerval: value must be considered lesser than or equal to "
                 "upper endpoint."
             )
         self._endpoint_upper = threshold
@@ -131,7 +130,7 @@ class Thresholds:
         return iter(self.thresholds)
 
     def validate(self, value: float | np.float64) -> list[bool]:
-        """Validates whether the value meets each thresholds or falls within each intervals.
+        """Validates whether the value meets each threshold or falls within each interval.
 
         Args:
             value: The value to validate.

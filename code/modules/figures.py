@@ -127,6 +127,7 @@ class FigureAutocorrelation(FigureXY):
 @dataclass(frozen=True)
 class RefEllipse:
     """Reference ellipse for scatterplot."""
+
     xy: tuple[float, float] = (975.00, 975.00)
     width: int = 300
     height: int = 110
@@ -192,15 +193,15 @@ class FigureCardiorhythmogram(FigureXY):
     """Plots cardiorhythmogram."""
 
     FILENAME_PREFIX: str = "hrv_rhythmogram"
-    TITLE:str = "Кардиоритмограмма"
+    TITLE: str = "Кардиоритмограмма"
 
     def __init__(
-            self,
-            data: tuple[np.ndarray, np.ndarray],
-            outpur_dir: Path,
-            name: str,
-            filename_prefix: str | None = None,
-            figsize: tuple[int, int] | None = None,
+        self,
+        data: tuple[np.ndarray, np.ndarray],
+        outpur_dir: Path,
+        name: str,
+        filename_prefix: str | None = None,
+        figsize: tuple[int, int] | None = None,
     ) -> None:
         """Stores data required to plot cardiorhythmogram."""
         super().__init__(data, outpur_dir, name, filename_prefix, figsize)

@@ -1,5 +1,6 @@
 """Implements pipeline for analysis of heart rate variability."""
 
+from collections import defaultdict
 from pathlib import Path
 
 import numpy as np
@@ -41,38 +42,42 @@ class HrvPipeline(LogMixin):
         self._output_dir = Path(path)
         self._output_dir.mkdir(parents=True, exist_ok=True)
 
-    def _filter_record(self, rr_intervals: pd.Series) -> pd.Series | None:
-        if rr_intervals.empty or rr_intervals.size < self.RECORD_LEN_MIN:
+    def _validate_record(self, rr_intervals: pd.Series) -> pd.Series | None:
+        if rr_intervals.empty or (rr_intervals.size < self.RECORD_LEN_MIN):
             return None
-        subject_name = str(rr_intervals.name)
-        rr_intervals_clean = rr_intervals[
-            (rr_intervals >= self.NN_LEN_MIN) & (rr_intervals <= self.NN_LEN_MAX)
-        ]
-        self._log[subject_name].write(
-            f"Удалено выбросов:\t{rr_intervals.size - rr_intervals_clean.size}\n"
-        )
+        return rr_intervals
 
-        is_nn_interval_mask = np.concat(
-            (
-                np.ones(1, dtype=bool),
-                np.zeros(rr_intervals_clean.size - 1, dtype=bool),
+    def _filter_record(self, rr_intervals: pd.Series) -> pd.Series | None:
+        rr_intervals_validated = self._validate_record(rr_intervals)
+
+        if rr_intervals_validated is not None:
+            subject_name = str(rr_intervals_validated.name)
+            rr_intervals_validated_clean = rr_intervals_validated[
+                (rr_intervals_validated >= self.NN_LEN_MIN)
+                & (rr_intervals_validated <= self.NN_LEN_MAX)
+            ]
+            outliers_size = rr_intervals_validated.size - rr_intervals_validated_clean.size
+            self._log[subject_name].write(f"Удалено выбросов:\t{outliers_size}\n")
+
+            is_nn_interval_mask = np.concat(
+                (
+                    np.ones(1, dtype=bool),
+                    np.zeros(rr_intervals_validated_clean.size - 1, dtype=bool),
+                )
             )
-        )
-        last_nn_interval_idx = 0
+            last_nn_interval_idx = 0
+            for interval_idx in range(1, rr_intervals_validated_clean.size):
+                current_interval = rr_intervals_validated_clean.iloc[interval_idx]
+                last_nn_interval = rr_intervals_validated_clean.iloc[last_nn_interval_idx]
+                if abs(current_interval - last_nn_interval) / last_nn_interval < self.NN_RATIO:
+                    is_nn_interval_mask[interval_idx] = True
+                    last_nn_interval_idx = interval_idx
 
-        for interval_idx in range(1, rr_intervals_clean.size):
-            current_interval = rr_intervals_clean.iloc[interval_idx]
-            last_nn_interval = rr_intervals_clean.iloc[last_nn_interval_idx]
-            if abs(current_interval - last_nn_interval) / last_nn_interval < self.NN_RATIO:
-                is_nn_interval_mask[interval_idx] = True
-                last_nn_interval_idx = interval_idx
-
-        nn_intervals = rr_intervals_clean[is_nn_interval_mask]
-        self._log[subject_name].write(
-            f"Удалено экстрасистол:\t{rr_intervals_clean.size - nn_intervals.size}\n"
-        )
-
-        return nn_intervals
+            nn_intervals = rr_intervals_validated_clean[is_nn_interval_mask]
+            extrasystols_size = rr_intervals_validated_clean.size - nn_intervals.size
+            self._log[subject_name].write(f"Удалено экстрасистол:\t{extrasystols_size}\n")
+            return self._validate_record(nn_intervals)
+        return rr_intervals_validated
 
     def _calculate_metrics(
         self,
@@ -85,7 +90,9 @@ class HrvPipeline(LogMixin):
         power_spectrum_report = PowerSpectrumReport(nn_intervals, stat_report, self.output_dir)
 
         subject_reports = Reports(stat_report, stress_state_report, power_spectrum_report)
-        self._extend_log(subject_name, *[report.log for report in subject_reports])
+        subject_reports.generate_report()
+
+        self._extend_log(subject_name, subject_reports.log)
         self._reports.update(subject_reports.to_dict())
 
     def _plot_figures(self, nn_intervals: pd.Series) -> None:
@@ -117,46 +124,69 @@ class HrvPipeline(LogMixin):
             name=subject_name,
         ).plot_figure()
 
-    def _print_summary(self) -> None:
-        filename_prefix = "hrv_summary"
-        reports = self._reports.values()
-        summary = pd.DataFrame(
-            {
-                "subject": [report.statistical.name for report in reports],
-                "mean": [report.statistical.mean.value for report in reports],
-                "sdnn": [report.statistical.sdnn.value for report in reports],
-                "rmssd": [report.statistical.rmssd.value for report in reports],
-                "stress_index": [report.stress_state.stress_index for report in reports],
-                "lf_hf": [
-                    (
-                        report.power_spectrum.frequency_bands.low_frequency_power
-                        / report.power_spectrum.frequency_bands.high_frequency_power
-                    )
-                    for report in reports
-                ],
-                "hurst": [report.power_spectrum.hurst_index for report in reports],
-                "state": [report.stress_state.state for report in reports],
-            }
-        ).round(2)
-        summary.to_csv(f"{self.output_dir}/{filename_prefix}.csv", index=False)
+    def _print_summary(self, filename_prefix: str = "hrv_summary") -> None:
+        summary: defaultdict[str, list[str | float | np.float64 | pd.api.typing.NAType]] = (
+            defaultdict(list)
+        )
+        for subject in self._log:
+            if subject in self._reports:
+                report = self._reports[subject]
+                summary["subject"].append(report.statistical.name)
+                summary["mean"].append(report.statistical.mean.value)
+                summary["sdnn"].append(report.statistical.sdnn.value)
+                summary["rmssd"].append(report.statistical.rmssd.value)
+                summary["stress_index"].append(report.stress_state.stress_index)
+                summary["lf_hf"].append(
+                    report.power_spectrum.frequency_bands.low_frequency_power
+                    / report.power_spectrum.frequency_bands.high_frequency_power
+                )
+                summary["hurst"].append(report.power_spectrum.hurst_index)
+                summary["state"].append(report.stress_state.state)
+            else:
+                summary["subject"].append(subject)
+                summary["mean"].append(pd.NA)
+                summary["sdnn"].append(pd.NA)
+                summary["rmssd"].append(pd.NA)
+                summary["stress_index"].append(pd.NA)
+                summary["lf_hf"].append(pd.NA)
+                summary["hurst"].append(pd.NA)
+                summary["state"].append(pd.NA)
+
         self._init_log(filename_prefix)
         self._log[filename_prefix].write("=====  Сводка  =====\n")
-        self._log[filename_prefix].write(summary.to_string(index=False))
+        summary_df = pd.DataFrame(summary).round(2)
+        summary_df.to_csv(f"{self.output_dir}/{filename_prefix}.csv", index=False)
+        self._log[filename_prefix].write(summary_df.to_string(index=False))
         self._print_log(filename_prefix)
 
     def run(self) -> None:
         """Orchestrates the pipeline."""
         for record in self.source.read_records():
-            subject_name = str(record.name)
-            self._init_log(subject_name)
-            self._extend_log(subject_name, self.source.log)
-            record_filtered = self._filter_record(record)
+            try:
+                subject_name = str(record.name)
+                self._init_log(subject_name)
+                self._extend_log(subject_name, self.source.log)
+                record_filtered = self._filter_record(record)
+            except Exception as generic_error:
+                print(f"Generic error at log initialization step: {generic_error}")
+                continue
+            try:
+                record_filtered = self._filter_record(record)
+            except Exception as generic_error:
+                print(f"Generic error at record filtration step: {generic_error}")
+                continue
             if record_filtered is not None:
                 try:
                     self._calculate_metrics(record_filtered)
-                    self._plot_figures(record_filtered)
-                    self._print_log(subject_name)
                 except Exception as generic_error:
-                    print(f"Generic error after record filtration step: {generic_error}")
+                    print(f"Generic error at metrics calculation step: {generic_error}")
                     continue
+                try:
+                    self._plot_figures(record_filtered)
+                except Exception as generic_error:
+                    print(f"Generic error at figures plotting step: {generic_error}")
+                    continue
+            else:
+                self._log[subject_name].write(f"{subject_name}:\tnon-valid record")
+            self._print_log(subject_name)
         self._print_summary()
