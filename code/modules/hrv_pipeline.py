@@ -1,6 +1,5 @@
 """Implements pipeline for analysis of heart rate variability."""
 
-from collections import defaultdict
 from pathlib import Path
 
 import numpy as np
@@ -10,7 +9,6 @@ from modules.figures import FigureCardiorhythmogram, FigurePulsogram, FigureScat
 from modules.logs import LogMixin
 from modules.reports import PowerSpectrumReport, Reports, StatisticalReport, StressStateReport
 from modules.sources import Source
-
 
 
 class HrvPipeline(LogMixin):
@@ -34,26 +32,32 @@ class HrvPipeline(LogMixin):
         self.source = source
         self.output_dir = output_dir
         self._reports = {}
-        self._summary = pd.DataFrame(
-            columns=["mean", "sdnn", "rmssd", "stress_index", "lf_hf", "hurst", "state"]
-        ).astype(
-            {
-                "mean": "Float64",
-                "sdnn": "Float64",
-                "rmssd": "Float64",
-                "stress_index": "Float64",
-                "lf_hf": "Float64",
-                "hurst": "Float64",
-                "state": "string",
-            }
-        ).rename_axis("subject")
+        self._summary = (
+            pd.DataFrame(
+                columns=["mean", "sdnn", "rmssd", "stress_index", "lf_hf", "hurst", "state"]
+            )
+            .astype(
+                {
+                    "mean": "Float64",
+                    "sdnn": "Float64",
+                    "rmssd": "Float64",
+                    "stress_index": "Float64",
+                    "lf_hf": "Float64",
+                    "hurst": "Float64",
+                    "state": "string",
+                }
+            )
+            .rename_axis("subject")
+        )
 
     @property
     def reports(self) -> dict[str, Reports]:
+        """Reports for each subject in current run."""
         return self._reports
 
     @property
     def summary(self) -> pd.DataFrame:
+        """Summary for current run."""
         return self._summary
 
     @property
@@ -157,7 +161,7 @@ class HrvPipeline(LogMixin):
                     "mean": subject_report.statistical.mean.value,
                     "sdnn": subject_report.statistical.sdnn.value,
                     "rmssd": subject_report.statistical.rmssd.value,
-                    "stress_index" : subject_report.stress_state.stress_index,
+                    "stress_index": subject_report.stress_state.stress_index,
                     "lf_hf": (
                         subject_report.power_spectrum.frequency_bands.low_frequency_power
                         / subject_report.power_spectrum.frequency_bands.high_frequency_power
@@ -170,6 +174,7 @@ class HrvPipeline(LogMixin):
                     zip(
                         self.summary.columns,
                         np.full(self.summary.columns.size, pd.NA, dtype=pd.api.typing.NAType),
+                        strict=True,
                     )
                 )
             self._summary.loc[subject] = subject_summary
