@@ -12,6 +12,7 @@ from modules.reports import PowerSpectrumReport, Reports, StatisticalReport, Str
 from modules.sources import Source
 
 
+
 class HrvPipeline(LogMixin):
     """Pipeline for analysis of heart rate variability."""
 
@@ -19,6 +20,8 @@ class HrvPipeline(LogMixin):
     NN_LEN_MIN = 300
     NN_LEN_MAX = 2000
     NN_RATIO = 0.2
+    _reports: dict[str, Reports]
+    _summary: pd.DataFrame
 
     def __init__(self, source: Source, output_dir: Path | str) -> None:
         """Initializes pipeline.
@@ -30,7 +33,28 @@ class HrvPipeline(LogMixin):
         super().__init__()
         self.source = source
         self.output_dir = output_dir
-        self._reports: dict[str, Reports] = {}
+        self._reports = {}
+        self._summary = pd.DataFrame(
+            columns=["mean", "sdnn", "rmssd", "stress_index", "lf_hf", "hurst", "state"]
+        ).astype(
+            {
+                "mean": "Float64",
+                "sdnn": "Float64",
+                "rmssd": "Float64",
+                "stress_index": "Float64",
+                "lf_hf": "Float64",
+                "hurst": "Float64",
+                "state": "string",
+            }
+        ).rename_axis("subject")
+
+    @property
+    def reports(self) -> dict[str, Reports]:
+        return self._reports
+
+    @property
+    def summary(self) -> pd.DataFrame:
+        return self._summary
 
     @property
     def output_dir(self) -> Path:
@@ -125,38 +149,35 @@ class HrvPipeline(LogMixin):
         ).plot_figure()
 
     def _print_summary(self, filename_prefix: str = "hrv_summary") -> None:
-        summary: defaultdict[str, list[str | float | np.float64 | pd.api.typing.NAType]] = (
-            defaultdict(list)
-        )
+        summary_filename = f"{self.output_dir}/{filename_prefix}.csv"
         for subject in self._log:
             if subject in self._reports:
-                report = self._reports[subject]
-                summary["subject"].append(report.statistical.name)
-                summary["mean"].append(report.statistical.mean.value)
-                summary["sdnn"].append(report.statistical.sdnn.value)
-                summary["rmssd"].append(report.statistical.rmssd.value)
-                summary["stress_index"].append(report.stress_state.stress_index)
-                summary["lf_hf"].append(
-                    report.power_spectrum.frequency_bands.low_frequency_power
-                    / report.power_spectrum.frequency_bands.high_frequency_power
-                )
-                summary["hurst"].append(report.power_spectrum.hurst_index)
-                summary["state"].append(report.stress_state.state)
+                subject_report = self._reports[subject]
+                subject_summary = {
+                    "mean": subject_report.statistical.mean.value,
+                    "sdnn": subject_report.statistical.sdnn.value,
+                    "rmssd": subject_report.statistical.rmssd.value,
+                    "stress_index" : subject_report.stress_state.stress_index,
+                    "lf_hf": (
+                        subject_report.power_spectrum.frequency_bands.low_frequency_power
+                        / subject_report.power_spectrum.frequency_bands.high_frequency_power
+                    ),
+                    "hurst": subject_report.power_spectrum.hurst_index,
+                    "state": subject_report.stress_state.state,
+                }
             else:
-                summary["subject"].append(subject)
-                summary["mean"].append(pd.NA)
-                summary["sdnn"].append(pd.NA)
-                summary["rmssd"].append(pd.NA)
-                summary["stress_index"].append(pd.NA)
-                summary["lf_hf"].append(pd.NA)
-                summary["hurst"].append(pd.NA)
-                summary["state"].append(pd.NA)
+                subject_summary = dict(
+                    zip(
+                        self.summary.columns,
+                        np.full(self.summary.columns.size, pd.NA, dtype=pd.api.typing.NAType),
+                    )
+                )
+            self._summary.loc[subject] = subject_summary
 
-        self._log[filename_prefix].write("=====  Сводка  =====\n")
-        summary_df = pd.DataFrame(summary).round(2)
-        summary_df.to_csv(f"{self.output_dir}/{filename_prefix}.csv", index=False)
-        self._log[filename_prefix].write(summary_df.to_string(index=False))
-        self._print_log(filename_prefix)
+        summary_rounded = self.summary.round(2)
+        summary_rounded.to_csv(summary_filename)
+        print("=====  Сводка  =====")
+        print(summary_rounded.to_string())
 
     def run(self) -> None:
         """Orchestrates the pipeline."""
